@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Finance",
+  "description": "Modern personal finance tracker with Firebase Authentication, real-time Cloud Firestore transactions, and category budgeting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
