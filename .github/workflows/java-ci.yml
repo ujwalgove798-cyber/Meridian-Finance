@@ -1,0 +1,27 @@
+name: Verify Java Finance Module
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'java/**'
+      - '.github/workflows/java-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  java-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Compile Java sources
+        run: |
+          mkdir -p java/out
+          javac -d java/out java/src/com/meridian/finance/*.java
+      - name: Run Java self-tests
+        run: java -cp java/out com.meridian.finance.MeridianFinanceRunner
