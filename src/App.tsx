@@ -107,6 +107,19 @@ function pageToHash(page: AppPage): string {
   }
 }
 
+function formatReadableFirestoreError(error: Error): string {
+  const raw = error.message || 'Missing or insufficient permissions.';
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; operationType?: string; path?: string };
+    if (parsed && parsed.error) {
+      return `Database ${parsed.operationType ?? 'operation'} blocked (${parsed.path ?? 'unknown path'}): ${parsed.error}`;
+    }
+  } catch {
+    // Keep original message
+  }
+  return raw;
+}
+
 function FinanceWorkspace() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -132,6 +145,8 @@ function FinanceWorkspace() {
   const [loginActivity, setLoginActivity] = useState<LoginActivityRecord[]>([]);
   const [adminLogs, setAdminLogs] = useState<AdminActivityLogRecord[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [adminPermissionError, setAdminPermissionError] = useState<string | null>(null);
+  const [adminSyncNonce, setAdminSyncNonce] = useState(0);
 
   // Shared UI & Branding State
   const [collegeLogoUrl, setCollegeLogoUrl] = useState<string | null>(() => {
@@ -315,29 +330,42 @@ function FinanceWorkspace() {
     };
   }, [firebaseUser, profile, isPreviewUser]);
 
-  // Subscribe to admin collections ONLY when authenticated as verified administrator
+  // Subscribe to admin collections ONLY on admin-dashboard when authenticated as verified administrator
   useEffect(() => {
-    if (isPreviewAdmin || !firebaseUser || !isAdminAuthenticated) {
+    if (
+      isPreviewAdmin ||
+      !firebaseUser ||
+      !isAdminAuthenticated ||
+      currentPage !== 'admin-dashboard'
+    ) {
       return;
     }
 
     setAdminLoading(true);
+    setAdminPermissionError(null);
+
+    const handleAdminListenerError = (err: Error) => {
+      setAdminPermissionError(formatReadableFirestoreError(err));
+      setAdminLoading(false);
+    };
+
     const unsubUsers = subscribeAllUsers(
       (items) => {
         setManagedUsers(items);
+        setAdminPermissionError(null);
         setAdminLoading(false);
       },
-      (err) => setFatalError(err)
+      handleAdminListenerError
     );
 
     const unsubLogins = subscribeLoginActivity(
       (items) => setLoginActivity(items),
-      (err) => setFatalError(err)
+      handleAdminListenerError
     );
 
     const unsubAudit = subscribeAdminActivityLogs(
       (items) => setAdminLogs(items),
-      (err) => setFatalError(err)
+      handleAdminListenerError
     );
 
     return () => {
@@ -345,7 +373,7 @@ function FinanceWorkspace() {
       unsubLogins();
       unsubAudit();
     };
-  }, [firebaseUser, isAdminAuthenticated, isPreviewAdmin]);
+  }, [firebaseUser, isAdminAuthenticated, isPreviewAdmin, currentPage, adminSyncNonce]);
 
   const totals = useMemo(() => calculateDashboardTotals(transactions), [transactions]);
   const cashflow = useMemo(() => buildMonthlyCashflow(transactions, 6), [transactions]);
@@ -783,6 +811,9 @@ function FinanceWorkspace() {
             adminLogs={adminLogs}
             loading={adminLoading}
             isPreviewAdmin={isPreviewAdmin}
+            permissionError={isPreviewAdmin ? null : adminPermissionError}
+            onRetrySync={() => setAdminSyncNonce((n) => n + 1)}
+            onEnterPreviewAdmin={handleEnterAdminPreview}
             onPerformUserAction={handleAdminAction}
             onAdminLogout={handleSignOut}
           />

@@ -21,7 +21,12 @@ export type AppPage =
   | 'register'
   | 'admin-dashboard';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'ujwalgove798@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  'ujwalgove798@gmail.com',
+  'vishwasvreddy04@gmail.com',
+] as const;
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = BOOTSTRAPPED_ADMIN_EMAILS[0];
 
 export interface UserProfile {
   uid: string;

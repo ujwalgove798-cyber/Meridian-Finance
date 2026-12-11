@@ -10,8 +10,17 @@ import {
   getAllowedAdminActions,
   getNextStatusForAction,
   isAccountApproved,
+  isBootstrappedAdminEmail,
 } from './adminCalculations';
 import { LoginActivityRecord, UserProfile } from '../types/finance';
+
+test('isBootstrappedAdminEmail recognizes authorized admin emails and rejects others', () => {
+  assert.equal(isBootstrappedAdminEmail('ujwalgove798@gmail.com'), true);
+  assert.equal(isBootstrappedAdminEmail('vishwasvreddy04@gmail.com'), true);
+  assert.equal(isBootstrappedAdminEmail('  VISHWASVREDDY04@GMAIL.COM '), true);
+  assert.equal(isBootstrappedAdminEmail('user@example.com'), false);
+  assert.equal(isBootstrappedAdminEmail(null), false);
+});
 
 const SAMPLE_USERS: UserProfile[] = [
   {

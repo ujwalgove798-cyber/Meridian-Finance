@@ -28,11 +28,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Bootstrapped primary admin verified by Firebase Auth token (prevents email spoofing)
+    // Bootstrapped primary admins verified by Firebase Auth token (prevents email spoofing)
     function isBootstrappedAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'ujwalgove798@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in ['ujwalgove798@gmail.com', 'vishwasvreddy04@gmail.com'];
     }
 
     // Verified Admin check via trusted /admins/{uid} marker OR verified bootstrapped admin email
@@ -402,6 +403,14 @@ service cloud.firestore {
             && incoming().status == 'approved'
             && incoming().statusUpdatedAt == request.time
             && incoming().statusUpdatedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'status',
+              'statusUpdatedAt',
+              'statusUpdatedBy',
+              'statusReason',
+              'updatedAt'
+            ])
           )
           || (
             isAdmin()

@@ -2,18 +2,25 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   Ban,
+  Check,
   CheckCircle2,
   Clock,
+  Code2,
+  Copy,
+  ExternalLink,
   Eye,
   FileText,
+  RefreshCw,
   RotateCcw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   UserCheck,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
+import firestoreRulesText from '../../firestore.rules?raw';
 import {
   AccountStatus,
   AdminActionType,
@@ -40,6 +47,9 @@ interface AdminDashboardViewProps {
   adminLogs: AdminActivityLogRecord[];
   loading: boolean;
   isPreviewAdmin: boolean;
+  permissionError?: string | null;
+  onRetrySync?: () => void;
+  onEnterPreviewAdmin?: () => void;
   onPerformUserAction: (
     targetUser: UserProfile,
     action: AdminActionType,
@@ -92,8 +102,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   adminLogs,
   loading,
   isPreviewAdmin,
+  permissionError,
+  onRetrySync,
+  onEnterPreviewAdmin,
   onPerformUserAction,
-  onAdminLogout,
+  onAdminLogout: _onAdminLogout,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [userSearch, setUserSearch] = useState('');
@@ -107,6 +120,45 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [loginSearch, setLoginSearch] = useState('');
   const [loginResultFilter, setLoginResultFilter] = useState<'all' | LoginResult>('all');
   const [loginPortalFilter, setLoginPortalFilter] = useState<'all' | LoginPortal>('all');
+  const [copiedRules, setCopiedRules] = useState(false);
+  const [showRulesText, setShowRulesText] = useState(false);
+  const [clipboardBlocked, setClipboardBlocked] = useState(false);
+
+  const handleCopyRules = async () => {
+    setClipboardBlocked(false);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(firestoreRulesText);
+        setCopiedRules(true);
+        window.setTimeout(() => setCopiedRules(false), 2500);
+        return;
+      }
+    } catch {
+      // Fallback to execCommand below for restricted iframes
+    }
+
+    try {
+      const el = document.createElement('textarea');
+      el.value = firestoreRulesText;
+      el.setAttribute('readonly', '');
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(el);
+      if (ok) {
+        setCopiedRules(true);
+        window.setTimeout(() => setCopiedRules(false), 2500);
+        return;
+      }
+    } catch {
+      // Fall through to manual copy panel
+    }
+
+    setShowRulesText(true);
+    setClipboardBlocked(true);
+  };
 
   const stats = useMemo(() => computeAdminStats(users, loginActivity), [users, loginActivity]);
   const statusDistribution = useMemo(() => buildStatusDistribution(users), [users]);
@@ -208,6 +260,87 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        {permissionError && (
+          <div
+            role="alert"
+            className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-semibold text-sm text-amber-950">
+                  Firestore Security Rules Update Required for Admin Dashboard
+                </p>
+                <p className="text-amber-900 leading-relaxed">
+                  {permissionError} — Your live Firebase project (<span className="font-mono">meridian-finance-7cc71</span>) still needs the updated <span className="font-mono">firestore.rules</span> file published so verified administrators can list <span className="font-mono">users</span>, <span className="font-mono">loginActivity</span>, and <span className="font-mono">adminActivityLogs</span>.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 pl-6">
+              <button
+                type="button"
+                onClick={() => void handleCopyRules()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white font-medium hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                {copiedRules ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedRules ? 'Copied firestore.rules' : 'Copy Updated firestore.rules'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRulesText((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-950 font-medium hover:bg-amber-100/70 transition-colors cursor-pointer"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>{showRulesText ? 'Hide Rules Code' : 'View Rules Code'}</span>
+              </button>
+              <a
+                href="https://console.firebase.google.com/project/meridian-finance-7cc71/firestore/rules"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-950 font-medium hover:bg-amber-100/70 transition-colors"
+              >
+                <span>Open Firestore Rules in Firebase Console</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              {onRetrySync && (
+                <button
+                  type="button"
+                  onClick={onRetrySync}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-950 font-medium hover:bg-amber-100/70 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry Live Sync</span>
+                </button>
+              )}
+              {onEnterPreviewAdmin && (
+                <button
+                  type="button"
+                  onClick={onEnterPreviewAdmin}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-amber-300 text-amber-950 font-medium hover:bg-amber-100/70 transition-colors cursor-pointer"
+                >
+                  <span>Preview Admin Demo Data</span>
+                </button>
+              )}
+            </div>
+            {showRulesText && (
+              <div className="pl-6 space-y-2 pt-1">
+                {clipboardBlocked && (
+                  <p className="text-[11px] font-medium text-amber-900">
+                    Automatic clipboard copy was blocked in this browser frame. Click inside the box below, press Ctrl+A / Cmd+A then Ctrl+C / Cmd+C, and paste into Firebase Console → Firestore Database → Rules.
+                  </p>
+                )}
+                <textarea
+                  readOnly
+                  aria-label="Updated firestore.rules code"
+                  value={firestoreRulesText}
+                  onFocus={(e) => e.currentTarget.select()}
+                  rows={10}
+                  className="w-full p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed border border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            )}
+          </div>
+        )}
         {actionError && (
           <div
             role="alert"

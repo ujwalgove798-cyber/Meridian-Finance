@@ -1,5 +1,7 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
+import { auth } from '../firebase/firebaseConfig';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -40,14 +42,29 @@ export class ErrorBoundary extends React.Component<
             <p className="text-sm text-slate-600 leading-relaxed mb-6 break-words">
               {this.state.message}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Reload workspace
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Reload workspace
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void signOut(auth).finally(() => {
+                    window.location.hash = '#home';
+                    window.location.reload();
+                  });
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
       );

@@ -1,11 +1,18 @@
 import {
   AccountStatus,
   AdminActionType,
+  BOOTSTRAPPED_ADMIN_EMAILS,
   LoginActivityRecord,
   LoginPortal,
   LoginResult,
   UserProfile,
 } from '../types/finance';
+
+export function isBootstrappedAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (BOOTSTRAPPED_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
 
 export interface AdminDashboardStats {
   totalUsers: number;

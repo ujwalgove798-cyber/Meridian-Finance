@@ -33,7 +33,11 @@ import {
   UserProfile,
   UserRole,
 } from '../types/finance';
-import { formatLoginDateTimeParts, getNextStatusForAction } from '../utils/adminCalculations';
+import {
+  formatLoginDateTimeParts,
+  getNextStatusForAction,
+  isBootstrappedAdminEmail,
+} from '../utils/adminCalculations';
 import {
   sanitizeBudgetInput,
   sanitizeTransactionInput,
@@ -43,7 +47,7 @@ import {
 
 export function isBootstrappedAdminUser(user: User | null | undefined): boolean {
   if (!user || !user.email) return false;
-  return user.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified;
+  return isBootstrappedAdminEmail(user.email) && user.emailVerified;
 }
 
 function normalizeUserProfile(uid: string, data: Record<string, unknown>): UserProfile {
@@ -121,7 +125,21 @@ export async function checkUserIsAdmin(user: User): Promise<boolean> {
   return false;
 }
 
-export async function ensureUserProfile(user: User, preferredName?: string): Promise<UserProfile> {
+const inFlightProfiles = new Map<string, Promise<UserProfile>>();
+
+export function ensureUserProfile(user: User, preferredName?: string): Promise<UserProfile> {
+  const inFlight = inFlightProfiles.get(user.uid);
+  if (inFlight) {
+    return inFlight;
+  }
+  const promise = ensureUserProfileImpl(user, preferredName).finally(() => {
+    inFlightProfiles.delete(user.uid);
+  });
+  inFlightProfiles.set(user.uid, promise);
+  return promise;
+}
+
+async function ensureUserProfileImpl(user: User, preferredName?: string): Promise<UserProfile> {
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
   const isBootstrapped = isBootstrappedAdminUser(user);

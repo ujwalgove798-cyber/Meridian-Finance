@@ -11,8 +11,11 @@ import {
 import {
   ArrowRight,
   Ban,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Lock,
   LogOut,
   Mail,
@@ -24,7 +27,7 @@ import {
 import { auth, googleProvider } from '../firebase/firebaseConfig';
 import { ensureUserProfile, recordLoginActivity } from '../services/financeService';
 import { AppPage, UserProfile } from '../types/finance';
-import { formatTimestampLabel } from '../utils/adminCalculations';
+import { formatTimestampLabel, isBootstrappedAdminEmail } from '../utils/adminCalculations';
 
 interface AuthViewProps {
   initialMode: 'login' | 'register';
@@ -57,7 +60,7 @@ export function mapFirebaseAuthError(err: unknown): string {
       return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password). Use Google Sign-In below or enable Email/Password in your Firebase Console.';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-      return `Domain "${host}" is not authorized for Firebase Authentication. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      return `Google Sign-In is blocked because "${host}" is not yet in your Firebase Authorized Domains list. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, or use Email & Password instead.`;
     }
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment before trying again.';
@@ -65,6 +68,66 @@ export function mapFirebaseAuthError(err: unknown): string {
       return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
   }
 }
+
+export const UnauthorizedDomainHelper: React.FC<{ host: string }> = ({ host }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(host);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+        return;
+      }
+    } catch {
+      // Fallback to execCommand below
+    }
+    try {
+      const el = document.createElement('textarea');
+      el.value = host;
+      el.setAttribute('readonly', '');
+      el.style.position = 'fixed';
+      el.style.opacity = '0';
+      document.body.appendChild(el);
+      el.select();
+      if (document.execCommand('copy')) {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      }
+      document.body.removeChild(el);
+    } catch {
+      // Ignore if copy unsupported
+    }
+  };
+
+  return (
+    <div className="pt-1 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white font-medium hover:bg-slate-800 transition-colors cursor-pointer"
+        >
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copied ? 'Domain Copied' : `Copy "${host}"`}</span>
+        </button>
+        <a
+          href="https://console.firebase.google.com/project/meridian-finance-7cc71/authentication/settings"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white border border-red-200 text-red-800 font-medium hover:bg-red-100/60 transition-colors"
+        >
+          <span>Open Firebase Auth Settings</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
+      <p className="text-[11px] text-red-700/90">
+        Tip: Email &amp; Password sign-in works immediately on this domain without waiting for domain authorization.
+      </p>
+    </div>
+  );
+};
 
 export const AuthView: React.FC<AuthViewProps> = ({
   initialMode,
@@ -82,12 +145,16 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
+  const [suggestAdminPortal, setSuggestAdminPortal] = useState(false);
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
 
   useEffect(() => {
     setMode(initialMode);
     setForgotMode(false);
     setError(null);
     setInfoMessage(null);
+    setSuggestAdminPortal(false);
+    setUnauthorizedHost(null);
   }, [initialMode]);
 
   const switchMode = (nextMode: 'login' | 'register') => {
@@ -95,6 +162,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setForgotMode(false);
     setError(null);
     setInfoMessage(null);
+    setSuggestAdminPortal(false);
+    setUnauthorizedHost(null);
     onModeChange?.(nextMode);
   };
 
@@ -102,6 +171,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
     e.preventDefault();
     setError(null);
     setInfoMessage(null);
+    setSuggestAdminPortal(false);
+    setUnauthorizedHost(null);
 
     const trimmedEmail = email.trim();
     const trimmedName = fullName.trim();
@@ -170,7 +241,26 @@ export const AuthView: React.FC<AuthViewProps> = ({
         });
       }
     } catch (err) {
-      const msg = mapFirebaseAuthError(err);
+      const code = (err as { code?: string })?.code ?? '';
+      const isMismatch =
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found';
+      let msg = mapFirebaseAuthError(err);
+
+      if (mode === 'login' && isMismatch) {
+        if (isBootstrappedAdminEmail(trimmedEmail)) {
+          setSuggestAdminPortal(true);
+          msg = `No active password login matched ${trimmedEmail}. If you are setting up or signing into an authorized administrator account, open Admin Login to activate your account or reset your password.`;
+        } else {
+          setSuggestAdminPortal(false);
+          msg =
+            'Invalid email address or password. If you have not created an account yet, switch to Register—or click Forgot password? if you previously signed in with Google or forgot your password.';
+        }
+      } else {
+        setSuggestAdminPortal(false);
+      }
+
       if (mode === 'login') {
         await recordLoginActivity({
           userId: 'unauthenticated',
@@ -191,6 +281,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const handleGoogleLogin = async () => {
     setError(null);
     setInfoMessage(null);
+    setSuggestAdminPortal(false);
+    setUnauthorizedHost(null);
     setSubmitting(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -206,6 +298,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
         portal: 'user',
       });
     } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/unauthorized-domain' && typeof window !== 'undefined') {
+        setUnauthorizedHost(window.location.hostname);
+      }
       const msg = mapFirebaseAuthError(err);
       setError(msg);
     } finally {
@@ -413,9 +509,20 @@ export const AuthView: React.FC<AuthViewProps> = ({
             {error && (
               <div
                 role="alert"
-                className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed"
+                className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed space-y-2.5"
               >
-                {error}
+                <p>{error}</p>
+                {unauthorizedHost && <UnauthorizedDomainHelper host={unauthorizedHost} />}
+                {suggestAdminPortal && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('admin-login')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white font-medium hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <span>Go to Admin Login &amp; First-Time Setup</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
