@@ -24,16 +24,52 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Bootstrapped primary admin verified by Firebase Auth token (prevents email spoofing)
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ujwalgove798@gmail.com';
+    }
+
+    // Verified Admin check via trusted /admins/{uid} marker OR verified bootstrapped admin email
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin()
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     function parentUserExists(userId) {
       return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Only approved user profiles (or legacy profiles created prior to approval field) may access financial ledgers
+    function isApprovedOwner(userId) {
+      return isOwner(userId)
+        && parentUserExists(userId)
+        && (
+          !('status' in get(/databases/$(database)/documents/users/$(userId)).data)
+          || get(/databases/$(database)/documents/users/$(userId)).data.status == 'approved'
+        );
+    }
+
+    function isValidAdminMarker(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp;
     }
 
     // Validation Blueprints (called on both create and update)
@@ -42,8 +78,13 @@ service cloud.firestore {
           'uid',
           'displayName',
           'email',
+          'role',
+          'status',
           'currency',
           'monthlySavingsGoal',
+          'statusUpdatedAt',
+          'statusUpdatedBy',
+          'statusReason',
           'createdAt',
           'updatedAt'
         ])
@@ -51,26 +92,39 @@ service cloud.firestore {
           'uid',
           'displayName',
           'email',
+          'role',
+          'status',
           'currency',
           'monthlySavingsGoal',
+          'statusUpdatedAt',
+          'statusUpdatedBy',
+          'statusReason',
           'createdAt',
           'updatedAt'
         ])
         && data.uid is string
         && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 80
         && data.email is string
         && data.email.size() >= 3
         && data.email.size() <= 120
+        && data.role is string
+        && data.role in ['user', 'admin']
+        && data.status is string
+        && data.status in ['pending', 'approved', 'rejected', 'suspended']
         && data.currency is string
         && data.currency in ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD']
         && data.monthlySavingsGoal is number
         && data.monthlySavingsGoal >= 0
         && data.monthlySavingsGoal <= 100000000
+        && data.statusUpdatedAt is timestamp
+        && data.statusUpdatedBy is string
+        && data.statusUpdatedBy.size() <= 128
+        && data.statusReason is string
+        && data.statusReason.size() <= 300
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -156,117 +210,331 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // User Profile (PII isolated strictly to owner)
-    match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+    function isValidLoginActivity(data) {
+      return data.keys().hasAll([
+          'userId',
+          'username',
+          'email',
+          'loginDate',
+          'loginTime',
+          'loginResult',
+          'failureReason',
+          'accountStatus',
+          'portal',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'username',
+          'email',
+          'loginDate',
+          'loginTime',
+          'loginResult',
+          'failureReason',
+          'accountStatus',
+          'portal',
+          'createdAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.username is string
+        && data.username.size() >= 1
+        && data.username.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.loginDate is string
+        && data.loginDate.size() == 10
+        && data.loginDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.loginTime is string
+        && data.loginTime.size() >= 8
+        && data.loginTime.size() <= 12
+        && data.loginTime.matches('^\\d{2}:\\d{2}:\\d{2}$')
+        && data.loginResult is string
+        && data.loginResult in ['success', 'failed']
+        && data.failureReason is string
+        && data.failureReason.size() <= 160
+        && data.accountStatus is string
+        && data.accountStatus in ['pending', 'approved', 'rejected', 'suspended', 'unknown']
+        && data.portal is string
+        && data.portal in ['user', 'admin']
+        && data.createdAt is timestamp;
+    }
 
-      allow create: if isVerifiedUser()
+    function isValidAdminActivityLog(data) {
+      return data.keys().hasAll([
+          'adminId',
+          'adminEmail',
+          'targetUserId',
+          'targetUserEmail',
+          'targetUserName',
+          'action',
+          'previousStatus',
+          'newStatus',
+          'reason',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'adminId',
+          'adminEmail',
+          'targetUserId',
+          'targetUserEmail',
+          'targetUserName',
+          'action',
+          'previousStatus',
+          'newStatus',
+          'reason',
+          'createdAt'
+        ])
+        && data.adminId is string
+        && isValidId(data.adminId)
+        && data.adminEmail is string
+        && data.adminEmail.size() >= 3
+        && data.adminEmail.size() <= 120
+        && data.targetUserId is string
+        && isValidId(data.targetUserId)
+        && data.targetUserEmail is string
+        && data.targetUserEmail.size() >= 3
+        && data.targetUserEmail.size() <= 120
+        && data.targetUserName is string
+        && data.targetUserName.size() >= 1
+        && data.targetUserName.size() <= 80
+        && data.action is string
+        && data.action in ['approve', 'reject', 'suspend', 'reactivate']
+        && data.previousStatus is string
+        && data.previousStatus in ['pending', 'approved', 'rejected', 'suspended']
+        && data.newStatus is string
+        && data.newStatus in ['pending', 'approved', 'rejected', 'suspended']
+        && data.reason is string
+        && data.reason.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBrandingConfig(data) {
+      return data.keys().hasAll(['collegeLogoUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['collegeLogoUrl', 'updatedBy', 'updatedAt'])
+        && data.collegeLogoUrl is string
+        && data.collegeLogoUrl.size() <= 600000
+        && data.updatedBy is string
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // Trusted Admin Role Markers
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(adminId)
+        && isValidAdminMarker(incoming(), adminId)
+        && incoming().createdAt == request.time
+        && (
+          (isBootstrappedAdmin() && isOwner(adminId))
+          || isAdmin()
+        );
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    // User Profiles & Account Validation State
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && incoming().statusUpdatedAt == request.time
+        && (
+          (incoming().role == 'user' && incoming().status == 'pending' && incoming().statusUpdatedBy == '')
+          || (isBootstrappedAdmin() && incoming().role == 'admin' && incoming().status == 'approved')
+        );
 
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'monthlySavingsGoal', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])
+          (
+            isOwner(userId)
+            && ('status' in existing())
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().statusUpdatedAt == existing().statusUpdatedAt
+            && incoming().statusUpdatedBy == existing().statusUpdatedBy
+            && incoming().statusReason == existing().statusReason
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'currency',
+              'monthlySavingsGoal',
+              'updatedAt'
+            ])
+          )
+          || (
+            isOwner(userId)
+            && !('status' in existing())
+            && incoming().role == 'user'
+            && incoming().status == 'approved'
+            && incoming().statusUpdatedAt == request.time
+            && incoming().statusUpdatedBy == 'legacy-migration'
+            && incoming().statusReason == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'status',
+              'statusUpdatedAt',
+              'statusUpdatedBy',
+              'statusReason',
+              'updatedAt'
+            ])
+          )
+          || (
+            isBootstrappedAdmin()
+            && isOwner(userId)
+            && incoming().role == 'admin'
+            && incoming().status == 'approved'
+            && incoming().statusUpdatedAt == request.time
+            && incoming().statusUpdatedBy == request.auth.uid
+          )
+          || (
+            isAdmin()
+            && incoming().statusUpdatedAt == request.time
+            && incoming().statusUpdatedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'statusUpdatedAt',
+              'statusUpdatedBy',
+              'statusReason',
+              'updatedAt'
+            ])
+          )
         );
 
       allow delete: if false;
 
-      // User-isolated transactions
+      // User-isolated transactions (strictly owner-only & approved accounts only)
       match /transactions/{transactionId} {
-        allow get: if isVerifiedUser()
-          && isValidId(userId)
+        allow get: if isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId)
-          && parentUserExists(userId);
+          && isApprovedOwner(userId);
 
-        allow list: if isVerifiedUser()
-          && isValidId(userId)
-          && isOwner(userId)
+        allow list: if isValidId(userId)
+          && isApprovedOwner(userId)
           && resource.data.userId == request.auth.uid;
 
-        allow create: if isVerifiedUser()
-          && isValidId(userId)
+        allow create: if isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId)
+          && isApprovedOwner(userId)
           && isValidTransaction(incoming(), userId)
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && parentUserExists(userId);
+          && incoming().updatedAt == request.time;
 
-        allow update: if isVerifiedUser()
-          && isValidId(userId)
+        allow update: if isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId)
+          && isApprovedOwner(userId)
           && isValidTransaction(incoming(), userId)
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && parentUserExists(userId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'amount', 'category', 'date', 'notes', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt'])
           );
 
-        allow delete: if isVerifiedUser()
-          && isValidId(userId)
+        allow delete: if isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId)
-          && parentUserExists(userId);
+          && isApprovedOwner(userId);
       }
 
-      // User-isolated monthly category budgets
+      // User-isolated monthly category budgets (strictly owner-only & approved accounts only)
       match /budgets/{budgetId} {
-        allow get: if isVerifiedUser()
-          && isValidId(userId)
+        allow get: if isValidId(userId)
           && isValidId(budgetId)
-          && isOwner(userId)
-          && parentUserExists(userId);
+          && isApprovedOwner(userId);
 
-        allow list: if isVerifiedUser()
-          && isValidId(userId)
-          && isOwner(userId)
+        allow list: if isValidId(userId)
+          && isApprovedOwner(userId)
           && resource.data.userId == request.auth.uid;
 
-        allow create: if isVerifiedUser()
-          && isValidId(userId)
+        allow create: if isValidId(userId)
           && isValidId(budgetId)
-          && isOwner(userId)
+          && isApprovedOwner(userId)
           && isValidBudget(incoming(), userId)
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && parentUserExists(userId);
+          && incoming().updatedAt == request.time;
 
-        allow update: if isVerifiedUser()
-          && isValidId(userId)
+        allow update: if isValidId(userId)
           && isValidId(budgetId)
-          && isOwner(userId)
+          && isApprovedOwner(userId)
           && isValidBudget(incoming(), userId)
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && parentUserExists(userId)
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['limit', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['category', 'limit', 'period', 'updatedAt'])
           );
 
-        allow delete: if isVerifiedUser()
-          && isValidId(userId)
+        allow delete: if isValidId(userId)
           && isValidId(budgetId)
-          && isOwner(userId)
-          && parentUserExists(userId);
+          && isApprovedOwner(userId);
       }
+    }
+
+    // Login Activity History (append-only, admin + owner read-isolated)
+    match /loginActivity/{activityId} {
+      allow get: if isValidId(activityId)
+        && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(activityId)
+        && isValidLoginActivity(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (isSignedIn() && incoming().userId == request.auth.uid)
+          || (!isSignedIn() && incoming().userId == 'unauthenticated' && incoming().loginResult == 'failed' && incoming().accountStatus == 'unknown')
+        );
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Admin Activity Audit Logs (append-only, admin-only)
+    match /adminActivityLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminActivityLog(incoming())
+        && incoming().adminId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Site Branding Config (Admin-managed college logo for About Us page)
+    match /siteConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'branding';
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'branding'
+        && isValidBrandingConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(configId) && configId == 'branding';
     }
   }
 }

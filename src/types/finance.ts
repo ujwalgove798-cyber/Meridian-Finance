@@ -2,12 +2,38 @@ export type TransactionType = 'income' | 'expense';
 
 export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'INR' | 'CAD' | 'AUD';
 
+export type UserRole = 'user' | 'admin';
+
+export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+
+export type LoginResult = 'success' | 'failed';
+
+export type LoginPortal = 'user' | 'admin';
+
+export type AdminActionType = 'approve' | 'reject' | 'suspend' | 'reactivate';
+
+export type AppPage =
+  | 'home'
+  | 'dashboard'
+  | 'about'
+  | 'admin-login'
+  | 'login'
+  | 'register'
+  | 'admin-dashboard';
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'ujwalgove798@gmail.com';
+
 export interface UserProfile {
   uid: string;
   displayName: string;
   email: string;
+  role: UserRole;
+  status: AccountStatus;
   currency: CurrencyCode;
   monthlySavingsGoal: number;
+  statusUpdatedAt?: unknown;
+  statusUpdatedBy?: string;
+  statusReason?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -48,6 +74,34 @@ export interface BudgetInput {
   category: string;
   limit: number;
   period: string;
+}
+
+export interface LoginActivityRecord {
+  id: string;
+  userId: string;
+  username: string;
+  email: string;
+  loginDate: string; // YYYY-MM-DD
+  loginTime: string; // HH:mm:ss
+  loginResult: LoginResult;
+  failureReason: string;
+  accountStatus: AccountStatus | 'unknown';
+  portal: LoginPortal;
+  createdAt?: unknown;
+}
+
+export interface AdminActivityLogRecord {
+  id: string;
+  adminId: string;
+  adminEmail: string;
+  targetUserId: string;
+  targetUserEmail: string;
+  targetUserName: string;
+  action: AdminActionType;
+  previousStatus: AccountStatus;
+  newStatus: AccountStatus;
+  reason: string;
+  createdAt?: unknown;
 }
 
 export const INCOME_CATEGORIES = [

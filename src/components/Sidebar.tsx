@@ -1,17 +1,21 @@
 import React from 'react';
 import {
   ArrowLeftRight,
+  Home,
+  Info,
   LayoutDashboard,
   LogOut,
   PieChart,
   User as UserIcon,
 } from 'lucide-react';
+import { AppPage } from '../types/finance';
 
 export type WorkspaceTab = 'overview' | 'transactions' | 'budgets' | 'account';
 
 interface SidebarProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
+  onNavigatePage: (page: AppPage) => void;
   userName: string;
   userEmail: string;
   isPreview: boolean;
@@ -28,6 +32,7 @@ const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
+  onNavigatePage,
   userName,
   userEmail,
   isPreview,
@@ -39,12 +44,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200 min-h-screen justify-between">
         <div>
           <div className="px-6 py-5 border-b border-slate-200">
-            <span className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap">
-              Meridian
-            </span>
+            <button
+              type="button"
+              onClick={() => onNavigatePage('home')}
+              className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap cursor-pointer text-left"
+            >
+              Meridian Expense Tracker
+            </button>
           </div>
 
-          <nav className="p-4 space-y-1" aria-label="Primary navigation">
+          <nav className="p-4 space-y-1" aria-label="Dashboard navigation">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -65,6 +74,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               );
             })}
+
+            <div className="pt-4 mt-4 border-t border-slate-200 space-y-1">
+              <button
+                type="button"
+                onClick={() => onNavigatePage('home')}
+                className="w-full flex items-center gap-3 px-3.5 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigatePage('about')}
+                className="w-full flex items-center gap-3 px-3.5 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Info className="w-4 h-4 shrink-0" />
+                <span>About Us</span>
+              </button>
+            </div>
           </nav>
         </div>
 
@@ -88,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Mobile Bottom Navigation (kept compact under 15% mobile height) */}
       <nav
-        aria-label="Mobile navigation"
+        aria-label="Mobile dashboard navigation"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 flex items-center justify-around"
       >
         {NAV_ITEMS.map((item) => {

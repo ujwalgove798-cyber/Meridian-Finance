@@ -1,8 +1,41 @@
 {
   "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-verified administrator role marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Administrator email address.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Administrator display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin marker was created."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user account profile and personal finance preferences.",
+      "description": "User account profile, role, account approval status, and personal finance preferences.",
       "type": "object",
       "properties": {
         "uid": {
@@ -21,9 +54,19 @@
         "email": {
           "type": "string",
           "format": "email",
-          "description": "Verified account email address.",
+          "description": "Account email address.",
           "minLength": 3,
           "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Access control role.",
+          "enum": ["user", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Account approval lifecycle status.",
+          "enum": ["pending", "approved", "rejected", "suspended"]
         },
         "currency": {
           "type": "string",
@@ -35,6 +78,21 @@
         "monthlySavingsGoal": {
           "type": "number",
           "description": "Target monthly savings amount."
+        },
+        "statusUpdatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest account approval status change."
+        },
+        "statusUpdatedBy": {
+          "type": "string",
+          "description": "UID or identifier of the administrator who last changed status.",
+          "maxLength": 128
+        },
+        "statusReason": {
+          "type": "string",
+          "description": "Optional note explaining rejection, suspension, or reactivation.",
+          "maxLength": 300
         },
         "createdAt": {
           "type": "string",
@@ -51,15 +109,20 @@
         "uid",
         "displayName",
         "email",
+        "role",
+        "status",
         "currency",
         "monthlySavingsGoal",
+        "statusUpdatedAt",
+        "statusUpdatedBy",
+        "statusReason",
         "createdAt",
         "updatedAt"
       ]
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "An individual income or expense record owned by a single user.",
+      "description": "An individual income or expense record owned by a single approved user.",
       "type": "object",
       "properties": {
         "userId": {
@@ -174,26 +237,225 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LoginActivity": {
+      "title": "LoginActivity",
+      "description": "Immutable authentication audit event (never stores passwords or hashes).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated user UID or 'unauthenticated' when pre-auth failed.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "username": {
+          "type": "string",
+          "description": "Display name or username associated with the login attempt.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address used in the login attempt.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "loginDate": {
+          "type": "string",
+          "description": "Date of login event (YYYY-MM-DD).",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "loginTime": {
+          "type": "string",
+          "description": "Time of login event (HH:mm:ss).",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^\\d{2}:\\d{2}:\\d{2}$"
+        },
+        "loginResult": {
+          "type": "string",
+          "description": "Outcome of authentication attempt.",
+          "enum": ["success", "failed"]
+        },
+        "failureReason": {
+          "type": "string",
+          "description": "Non-sensitive failure description when loginResult is failed.",
+          "maxLength": 160
+        },
+        "accountStatus": {
+          "type": "string",
+          "description": "User account status at time of login.",
+          "enum": ["pending", "approved", "rejected", "suspended", "unknown"]
+        },
+        "portal": {
+          "type": "string",
+          "description": "Login portal used.",
+          "enum": ["user", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the login event."
+        }
+      },
+      "required": [
+        "userId",
+        "username",
+        "email",
+        "loginDate",
+        "loginTime",
+        "loginResult",
+        "failureReason",
+        "accountStatus",
+        "portal",
+        "createdAt"
+      ]
+    },
+    "AdminActivityLog": {
+      "title": "AdminActivityLog",
+      "description": "Immutable log of administrator account validation actions.",
+      "type": "object",
+      "properties": {
+        "adminId": {
+          "type": "string",
+          "description": "Administrator UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Administrator email.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "targetUserId": {
+          "type": "string",
+          "description": "Target user UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUserEmail": {
+          "type": "string",
+          "description": "Target user email.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "targetUserName": {
+          "type": "string",
+          "description": "Target user display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "action": {
+          "type": "string",
+          "description": "Account lifecycle action taken.",
+          "enum": ["approve", "reject", "suspend", "reactivate"]
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "suspended"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "suspended"]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional reason recorded by the administrator.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the admin action."
+        }
+      },
+      "required": [
+        "adminId",
+        "adminEmail",
+        "targetUserId",
+        "targetUserEmail",
+        "targetUserName",
+        "action",
+        "previousStatus",
+        "newStatus",
+        "reason",
+        "createdAt"
+      ]
+    },
+    "BrandingConfig": {
+      "title": "BrandingConfig",
+      "description": "Publicly readable institutional branding configuration (college logo uploaded by admin).",
+      "type": "object",
+      "properties": {
+        "collegeLogoUrl": {
+          "type": "string",
+          "description": "Data URL or HTTPS URL of the official AMC Engineering College logo.",
+          "maxLength": 600000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the administrator who updated the logo.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of logo update."
+        }
+      },
+      "required": ["collegeLogoUrl", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminMarker"
+      },
+      "description": "Trusted administrator marker documents."
+    },
     "/users/{userId}": {
       "schema": {
         "$ref": "#/entities/UserProfile"
       },
-      "description": "Private profile document per authenticated user."
+      "description": "User profile, role, account approval state, and finance settings."
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": {
         "$ref": "#/entities/Transaction"
       },
-      "description": "User-isolated income and expense transaction records."
+      "description": "User-isolated income and expense transaction records (approved users only)."
     },
     "/users/{userId}/budgets/{budgetId}": {
       "schema": {
         "$ref": "#/entities/Budget"
       },
-      "description": "User-isolated monthly category budgets."
+      "description": "User-isolated monthly category budgets (approved users only)."
+    },
+    "/loginActivity/{activityId}": {
+      "schema": {
+        "$ref": "#/entities/LoginActivity"
+      },
+      "description": "Login event history accessible only to administrators and the event owner."
+    },
+    "/adminActivityLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AdminActivityLog"
+      },
+      "description": "Immutable administrator audit trail for account approvals, rejections, suspensions, and reactivations."
+    },
+    "/siteConfig/{configId}": {
+      "schema": {
+        "$ref": "#/entities/BrandingConfig"
+      },
+      "description": "Branding document ('branding') holding the admin-uploaded official college logo."
     }
   }
 }

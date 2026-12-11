@@ -1,22 +1,23 @@
 # Security Specification & Red-Team TDD Matrix
 
 ## Data Invariants
-1. Every document in `/users/{userId}` belongs strictly to the authenticated, email-verified user whose `request.auth.uid == userId`.
-2. Every transaction in `/users/{userId}/transactions/{transactionId}` and budget in `/users/{userId}/budgets/{budgetId}` cannot exist without an existing parent `/users/{userId}` document (`exists(...)` Master Gate) and must carry `userId == userId == request.auth.uid`.
-3. `uid`, `userId`, and `createdAt` are immutable after creation; `createdAt` on create and `updatedAt` on create/update must equal `request.time`.
-4. All string fields enforce bounded `.size()` limits, all document path variables enforce `isValidId()`, and all writes enforce exact `keys().hasAll(...) && keys().hasOnly(...)` plus `affectedKeys().hasOnly(...)` on update.
-5. No user can list `/users` or read/list/write another user's `/users/{otherId}/transactions` or `/users/{otherId}/budgets`.
+1. Every document in `/users/{userId}` belongs to the user with `request.auth.uid == userId`; only verified admins (`isAdmin()`) may list `/users` or change `status`, `statusUpdatedAt`, `statusUpdatedBy`, or `statusReason`.
+2. Self-registered accounts MUST initialize with `role == 'user'` and `status == 'pending'`. Only the verified bootstrapped admin (`ujwalgove798@gmail.com` with `email_verified == true`) may initialize with `role == 'admin'` and `status == 'approved'`.
+3. Every transaction in `/users/{userId}/transactions/{transactionId}` and budget in `/users/{userId}/budgets/{budgetId}` requires `request.auth.uid == userId`, an existing parent `/users/{userId}` document, and approved account status (`status == 'approved'`). Neither other users nor administrators may read or mutate another user's private financial ledger.
+4. `loginActivity` records are append-only (`update, delete: false`), never contain password fields, and may only be read/listed by verified administrators or the owning `userId == request.auth.uid`.
+5. `adminActivityLogs` records are append-only (`update, delete: false`), readable and writable strictly by verified administrators with `adminId == request.auth.uid` and server timestamps (`request.time`).
+6. `/siteConfig/branding` is readable for displaying the user-provided college logo on the About page and writable strictly by verified administrators.
 
 ## Dirty Dozen Attack Payloads (All Must Result in PERMISSION_DENIED)
-1. **Cross-User Transaction Read**: User B attempts `get` / `list` on `/users/{userA}/transactions`.
-2. **Identity Spoofing on Create**: User A creates `/users/{userA}/transactions/tx1` with `{ userId: userB }`.
-3. **Orphaned Subcollection Write**: User A creates `/users/{userA}/transactions/tx1` before `/users/{userA}` profile document exists.
-4. **Shadow / Ghost Field Injection**: User A creates `/users/{userA}` with an extra `{ isAdmin: true }` or `{ role: "admin" }` field.
-5. **Unverified Email Write**: Authenticated user with `token.email_verified == false` attempts to write `/users/{uid}` or a transaction.
-6. **ID Poisoning Attack**: User A attempts to create `/users/{userA}/transactions/` with a 500-character or special-character document ID (`tx$bad`).
-7. **Negative / Zero Amount Fraud**: User A creates a transaction with `amount: -500` or `amount: 0` to corrupt ledger totals.
-8. **Type Confusion / Value Poisoning on Update**: User A updates a transaction `amount` to `"100"` (string) or `title` to a 500-char string.
-9. **Immutable Ownership Hijack on Update**: User A updates `/users/{userA}/transactions/tx1` trying to change `userId` or `createdAt`.
-10. **Client-Forged Timestamp**: User A creates or updates a transaction with a backdated `createdAt` or `updatedAt` not equal to `request.time`.
-11. **Oversized Notes Resource Exhaustion**: User A submits `notes` of 10,000 characters (`> 300` maxLength).
-12. **Blanket Collection Listing**: User A attempts `list` on `/users` or queries `/users/{userA}/transactions` without `where('userId', '==', userA)` matching `resource.data.userId == request.auth.uid`.
+1. **Self-Assigned Admin Escalation**: Standard user creates `/users/{userA}` with `{ role: 'admin', status: 'approved' }`.
+2. **Self-Approval Status Bypass**: Pending user updates `/users/{userA}` trying to set `status: 'approved'`.
+3. **Unapproved Ledger Access**: Pending, Rejected, or Suspended user attempts to create or list `/users/{userA}/transactions`.
+4. **Cross-User Transaction Read**: User B (even if approved) attempts `get` or `list` on `/users/{userA}/transactions`.
+5. **Email Spoofing Admin Bypass**: Unverified user (`email_verified == false`) attempts to claim bootstrapped admin email privileges.
+6. **Unauthorized Admin Marker Creation**: Standard user attempts to write `/admins/{userA}`.
+7. **Unauthorized User Directory Scraping**: Non-admin user attempts `list` on `/users` or `/adminActivityLogs`.
+8. **Shadow / Ghost Field Injection**: User creates `/users/{userA}` with an unexpected `passwordHash` or `isSuperAdmin: true` field.
+9. **Login History Tampering**: User attempts to `update` or `delete` a record in `/loginActivity` or spoof another `userId`.
+10. **Admin Audit Trail Forgery**: Admin A attempts to create `/adminActivityLogs/log1` with `adminId: adminB` or backdated `createdAt`.
+11. **ID Poisoning & Oversized Payload**: User attempts to write a 500-char document ID or a 10,000-char `statusReason` / `notes`.
+12. **Blanket Login Activity Read**: Non-admin user queries `/loginActivity` without matching `resource.data.userId == request.auth.uid`.
